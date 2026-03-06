@@ -1,0 +1,108 @@
+import { VFSCommands } from "../vfs/commands";
+import { parsePipeline } from "./commandParser";
+import { NPMService } from "../services/npm";
+import { DockerEngine } from "./Docker";
+import { processManager } from "./ProcessManager";
+import { NodeRuntime } from "./NodeRuntime";
+import { commandExecutor, CommandContext } from "./CommandExecutor";
+
+export class Shell {
+  vfs: VFSCommands;
+  env: Record<string, string>;
+  isReady: boolean = false;
+  private npmService: NPMService;
+  private docker: DockerEngine;
+  private nodeRuntime: NodeRuntime;
+
+  constructor() {
+    this.vfs = new VFSCommands();
+    this.npmService = new NPMService(this.vfs);
+    this.docker = new DockerEngine();
+    this.nodeRuntime = new NodeRuntime(this.vfs);
+    this.env = {
+      USER: "user",
+      HOME: "/home/user",
+    };
+  }
+
+  async init() {
+    await this.vfs.init();
+    this.isReady = true;
+  }
+
+  async execute(commandLine: string): Promise<string> {
+    if (!this.isReady) await this.init();
+    
+    // Check for background execution (&)
+    const isBackground = commandLine.trim().endsWith('&');
+    const cleanCommandLine = isBackground ? commandLine.replace(/&$/, '').trim() : commandLine;
+
+    const pipeline = parsePipeline(cleanCommandLine);
+    let lastOutput = "";
+
+    // If background, spawn process and return immediately
+    if (isBackground) {
+      const cmdName = pipeline[0]?.args[0] || "unknown";
+      const proc = processManager.spawn(this.env.USER, cmdName, true);
+      return `[1] ${proc.pid}`;
+    }
+
+    const context: CommandContext = {
+      vfs: this.vfs,
+      env: this.env,
+      npmService: this.npmService,
+      docker: this.docker,
+      nodeRuntime: this.nodeRuntime,
+      shell: this,
+    };
+
+    for (let i = 0; i < pipeline.length; i++) {
+      const segment = pipeline[i];
+      const { args, redirectTarget, append } = segment;
+      
+      if (args.length === 0) continue;
+
+      const cmd = args[0];
+      let output = "";
+
+      try {
+        output = await commandExecutor.execute(cmd, args, lastOutput, context);
+
+        // Handle redirection
+        if (redirectTarget) {
+          if (append) {
+            await this.vfs.appendFile(redirectTarget, output + "\n");
+          } else {
+            await this.vfs.writeFile(redirectTarget, output + "\n");
+          }
+          lastOutput = "";
+        } else {
+          lastOutput = output;
+        }
+
+      } catch (e: any) {
+        // Smart Error Explainer
+        let suggestion = "";
+        if (e.message.includes("No such file or directory")) {
+           if (cmd === 'cd') suggestion = "\n💡 Tip: Use 'ls' to see available directories.";
+           if (cmd === 'cat') suggestion = "\n💡 Tip: Check if the file name is correct.";
+        } else if (e.message.includes("Is a directory")) {
+           if (cmd === 'cat') suggestion = "\n💡 Tip: 'cat' is for files. Use 'ls' to view directory contents.";
+        } else if (e.message.includes("Not a directory")) {
+           if (cmd === 'cd') suggestion = "\n💡 Tip: You can only 'cd' into directories, not files.";
+        }
+        
+        return `${cmd}: ${e.message}${suggestion}`;
+      }
+    }
+
+    return lastOutput;
+  }
+
+  async getPrompt(): Promise<string> {
+    if (!this.isReady) await this.init();
+    const cwd = await this.vfs.pwd();
+    const displayCwd = cwd.replace(this.env.HOME, "~");
+    return `\x1b[1;32m➜\x1b[0m \x1b[1;34m${displayCwd}\x1b[0m $ `;
+  }
+}
