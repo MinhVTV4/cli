@@ -255,12 +255,33 @@ export class CommandExecutor {
       return env.USER;
     });
 
+    this.register('export', async (args, stdin, { env }) => {
+      if (!args[1]) return ""; // Should list exported vars, but for now do nothing
+      // Handle export VAR=VALUE
+      const parts = args[1].split('=');
+      if (parts.length === 2) {
+        env[parts[0]] = parts[1].replace(/^['"]|['"]$/g, ""); // Strip quotes
+      }
+      return "";
+    });
+
+    this.register('env', async (args, stdin, { env }) => {
+      return Object.entries(env).map(([k, v]) => `${k}=${v}`).join('\n');
+    });
+
+    this.register('printenv', async (args, stdin, { env }) => {
+      if (args[1]) {
+        return env[args[1]] || "";
+      }
+      return Object.entries(env).map(([k, v]) => `${k}=${v}`).join('\n');
+    });
+
     this.register('history', async () => {
       return "History is available by pressing Up/Down arrows.";
     });
 
     this.register('help', async () => {
-      return "Available commands: ls, cd, pwd, mkdir, touch, rm, cp, mv, ln, cat, echo, grep, find, chmod, whoami, sudo, git, clear, help, curl, nano, npm, node, docker, ps, kill, top, wc, head, tail, sort, uniq\nRedirection: > (write), >> (append)\nPipes: | (chain commands)\nBackground: & (run in background)";
+      return "Available commands: ls, cd, pwd, mkdir, touch, rm, cp, mv, ln, cat, echo, grep, find, chmod, whoami, sudo, git, clear, help, curl, nano, npm, node, docker, ps, kill, top, wc, head, tail, sort, uniq, export, env, printenv\nRedirection: > (write), >> (append)\nPipes: | (chain commands)\nBackground: & (run in background)";
     });
 
     this.register('sudo', async (args, stdin, context) => {

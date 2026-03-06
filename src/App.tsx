@@ -87,6 +87,7 @@ export default function App() {
           checkCommand={checkCommand}
           currentTask={currentTask}
           setShell={setShell}
+          shell={shell}
           activeChallenge={activeChallenge}
           checkSolution={checkSolution}
           challengeStatus={challengeStatus}

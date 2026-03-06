@@ -13,6 +13,7 @@ interface WorkspaceProps {
   checkCommand: (cmd: string, vfs: any) => void;
   currentTask?: { commandHint: string; description: string };
   setShell: (shell: Shell) => void;
+  shell: Shell | null;
   activeChallenge: Challenge | undefined;
   checkSolution: () => void;
   challengeStatus: 'idle' | 'running' | 'success' | 'failed';
@@ -28,6 +29,7 @@ export function Workspace({
   checkCommand,
   currentTask,
   setShell,
+  shell,
   activeChallenge,
   checkSolution,
   challengeStatus,
@@ -130,7 +132,14 @@ export function Workspace({
           <div className="flex-1 min-h-0 relative">
             {activeTab === 'files' && (
               <div className="absolute inset-0">
-                <FileExplorer refreshTrigger={vfsRefreshTrigger} />
+                <FileExplorer 
+                  refreshTrigger={vfsRefreshTrigger} 
+                  onCommandExecuted={(cmd) => {
+                    if (shell) {
+                      shell.execute(cmd);
+                    }
+                  }}
+                />
               </div>
             )}
             {activeTab === 'git' && (

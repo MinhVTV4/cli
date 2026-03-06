@@ -1357,5 +1357,93 @@ Hệ điều hành cấp cho mỗi tiến trình một ID duy nhất (**PID**).
         verify: async (vfs, cmd) => cmd.includes('kill')
       }
     ]
+  },
+  {
+    id: 'env-vars',
+    title: 'Biến Môi Trường (Environment Variables)',
+    description: 'Học cách sử dụng biến môi trường để cấu hình ứng dụng và hệ thống.',
+    theory: `
+### Biến Môi Trường Là Gì?
+
+Biến môi trường giống như những chiếc hộp chứa thông tin mà hệ điều hành hoặc ứng dụng có thể đọc được.
+Ví dụ: \`PATH\`, \`USER\`, \`HOME\`.
+
+**Lệnh:**
+- \`export VAR=VALUE\`: Tạo hoặc cập nhật biến.
+- \`echo $VAR\`: Xem giá trị của biến (chú ý dấu $).
+- \`env\`: Liệt kê tất cả biến môi trường.
+    `,
+    tasks: [
+      {
+        id: 'export-var',
+        description: 'Tạo một biến môi trường tên là GREETING với giá trị "Hello World".',
+        commandHint: 'export GREETING="Hello World"',
+        verify: async (vfs, cmd) => cmd.includes('export') && cmd.includes('GREETING')
+      },
+      {
+        id: 'echo-var',
+        description: 'In giá trị của biến GREETING ra màn hình.',
+        commandHint: 'echo $GREETING',
+        verify: async (vfs, cmd) => cmd.includes('echo') && cmd.includes('$GREETING')
+      },
+      {
+        id: 'env-check',
+        description: 'Liệt kê tất cả các biến môi trường để kiểm tra xem GREETING có trong đó không.',
+        commandHint: 'env',
+        verify: async (vfs, cmd) => cmd.trim() === 'env' || cmd.trim() === 'printenv'
+      }
+    ]
+  },
+  {
+    id: 'shell-scripting',
+    title: 'Lập Trình Shell Script',
+    description: 'Viết các đoạn mã tự động hóa đơn giản bằng Bash Script.',
+    theory: `
+### Tự Động Hóa Với Script
+
+Thay vì gõ từng lệnh, bạn có thể viết chúng vào một file \`.sh\` và chạy tất cả cùng lúc.
+
+**Cấu trúc:**
+- Dòng đầu tiên: \`#!/bin/bash\` (Shebang - báo cho hệ thống biết dùng trình thông dịch nào).
+- Các lệnh tiếp theo viết như bình thường.
+
+**Chạy script:**
+1. Cấp quyền: \`chmod +x script.sh\`
+2. Chạy: \`./script.sh\`
+    `,
+    tasks: [
+      {
+        id: 'create-script-file',
+        description: 'Tạo file hello.sh với nội dung in ra "Hello from Script".',
+        commandHint: 'echo "echo \"Hello from Script\"" > hello.sh',
+        verify: async (vfs, cmd) => {
+          try {
+            const content = await vfs.cat('hello.sh');
+            // Ensure it contains the echo command, not just the text
+            return content.includes('echo') && content.includes('Hello from Script');
+          } catch { return false; }
+        }
+      },
+      {
+        id: 'chmod-script',
+        description: 'Cấp quyền thực thi cho file hello.sh.',
+        commandHint: 'chmod +x hello.sh',
+        verify: async (vfs, cmd) => {
+          try {
+            const node = await vfs.resolvePath('hello.sh');
+            if (!node) return false;
+            // Check if user execute bit is set (0o100)
+            const mode = node.mode || 0o644;
+            return (mode & 0o100) !== 0; 
+          } catch { return false; }
+        }
+      },
+      {
+        id: 'run-script',
+        description: 'Chạy file script vừa tạo.',
+        commandHint: './hello.sh',
+        verify: async (vfs, cmd) => cmd.trim() === './hello.sh' || cmd.trim() === 'bash hello.sh'
+      }
+    ]
   }
 ];

@@ -85,7 +85,7 @@ export function TerminalComponent({
   }, [onShellReady]);
 
   const [input, setInput] = useState("");
-  const [cursorPos, setCursorPos] = useState({ x: 0, y: 0 });
+  const [cursorPos, setCursorPos] = useState({ x: 0, y: 0, cellHeight: 0, terminalHeight: 0, isAtEnd: true });
   const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [history, setHistory] = useState<string[]>([]);
@@ -369,6 +369,21 @@ export function TerminalComponent({
 
       const handleResize = () => {
         fitAddon.fit();
+        // Trigger updatePos on resize to recalculate terminal dimensions
+        if (xtermRef.current && terminalRef.current) {
+           const term = xtermRef.current;
+           const termEl = terminalRef.current;
+           const cellWidth = termEl.clientWidth / term.cols;
+           const cellHeight = termEl.clientHeight / term.rows;
+           const x = term.buffer.active.cursorX * cellWidth;
+           const y = (term.buffer.active.cursorY + 1) * cellHeight;
+           
+           const bufferLine = term.buffer.active.getLine(term.buffer.active.cursorY);
+           const lineText = bufferLine ? bufferLine.translateToString(true) : "";
+           const isAtEnd = term.buffer.active.cursorX >= lineText.length;
+
+           setCursorPos({ x, y, cellHeight, terminalHeight: termEl.clientHeight, isAtEnd });
+        }
       };
       window.addEventListener("resize", handleResize);
 
@@ -403,7 +418,12 @@ export function TerminalComponent({
       const x = term.buffer.active.cursorX * cellWidth;
       const y = (term.buffer.active.cursorY + 1) * cellHeight;
 
-      setCursorPos({ x, y });
+      // Check if cursor is at the end of the line
+      const bufferLine = term.buffer.active.getLine(term.buffer.active.cursorY);
+      const lineText = bufferLine ? bufferLine.translateToString(true) : "";
+      const isAtEnd = term.buffer.active.cursorX >= lineText.length;
+
+      setCursorPos({ x, y, cellHeight, terminalHeight: termEl.clientHeight, isAtEnd });
     };
 
     term.onCursorMove(updatePos);
@@ -466,6 +486,41 @@ export function TerminalComponent({
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [showSuggestions, suggestions, selectedIndex, input]);
 
+  // Calculate suggestion box position
+  const suggestionBoxHeight = 200; // Estimated max height
+  const spaceBelow = cursorPos.terminalHeight - cursorPos.y;
+  const showAbove = spaceBelow < suggestionBoxHeight && cursorPos.y > suggestionBoxHeight;
+
+  const suggestionStyle = showAbove
+    ? {
+        left: `${Math.max(10, Math.min(cursorPos.x + 20, (terminalRef.current?.clientWidth || window.innerWidth) - 280))}px`,
+        bottom: `${cursorPos.terminalHeight - (cursorPos.y - cursorPos.cellHeight) + 4}px`,
+        top: 'auto'
+      }
+    : {
+        left: `${Math.max(10, Math.min(cursorPos.x + 20, (terminalRef.current?.clientWidth || window.innerWidth) - 280))}px`,
+        top: `${cursorPos.y + 4}px`,
+        bottom: 'auto'
+      };
+
+  // Calculate Ghost Text
+  const topSuggestion = suggestions[0];
+  let ghostText = "";
+  
+  if (topSuggestion && input.trim().length > 0) {
+    const parts = input.split(" ");
+    const lastToken = parts[parts.length - 1];
+    
+    // Case 1: Full line match (Hint or History)
+    if (topSuggestion.text.startsWith(input)) {
+      ghostText = topSuggestion.text.slice(input.length);
+    } 
+    // Case 2: Token match (Command/Arg completion)
+    else if (topSuggestion.text.startsWith(lastToken)) {
+      ghostText = topSuggestion.text.slice(lastToken.length);
+    }
+  }
+
   return (
     <div className="relative w-full h-full bg-[#1e1e1e] rounded-lg overflow-hidden border border-white/10 shadow-2xl">
       <div className="flex items-center px-4 py-2 bg-[#2d2d2d] border-b border-white/5">
@@ -480,7 +535,22 @@ export function TerminalComponent({
         </div>
       </div>
 
-      <div ref={terminalRef} className="w-full h-[calc(100%-40px)] p-4" />
+      <div ref={terminalRef} className="w-full h-[calc(100%-40px)] p-4 relative" />
+
+      {/* Ghost Text Overlay */}
+      {ghostText && cursorPos.isAtEnd && !isNanoOpen && !isTopOpen && (
+        <div 
+          className="absolute pointer-events-none font-mono text-sm text-gray-500 opacity-50 whitespace-pre"
+          style={{
+            left: `${cursorPos.x + 16}px`, // +16 for padding-left
+            top: `${cursorPos.y - cursorPos.cellHeight + 16}px`, // +16 for padding-top, adjust for cell height
+            lineHeight: `${cursorPos.cellHeight}px`,
+            height: `${cursorPos.cellHeight}px`
+          }}
+        >
+          {ghostText}
+        </div>
+      )}
 
       {isNanoOpen && (
         <div className="absolute top-[40px] left-0 right-0 bottom-0 z-40">
@@ -520,10 +590,7 @@ export function TerminalComponent({
         <div
           id="hintshell-suggestions"
           className="absolute z-50 bg-[#252526] border border-[#454545] rounded-md shadow-xl overflow-hidden min-w-[250px] max-w-[90vw]"
-          style={{
-            left: `${Math.max(10, Math.min(cursorPos.x + 20, (terminalRef.current?.clientWidth || window.innerWidth) - 280))}px`,
-            top: `${Math.min(cursorPos.y + 50, terminalRef.current?.clientHeight || 0 - 200)}px`,
-          }}
+          style={suggestionStyle}
         >
           <div className="px-3 py-1.5 text-xs font-semibold text-gray-400 border-b border-[#454545] flex items-center justify-between bg-[#2d2d2d]">
             <span>Gợi ý</span>

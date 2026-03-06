@@ -35,7 +35,10 @@ export class Shell {
     
     // Check for background execution (&)
     const isBackground = commandLine.trim().endsWith('&');
-    const cleanCommandLine = isBackground ? commandLine.replace(/&$/, '').trim() : commandLine;
+    let cleanCommandLine = isBackground ? commandLine.replace(/&$/, '').trim() : commandLine;
+
+    // Variable Substitution
+    cleanCommandLine = this.substituteVariables(cleanCommandLine);
 
     const pipeline = parsePipeline(cleanCommandLine);
     let lastOutput = "";
@@ -97,6 +100,50 @@ export class Shell {
     }
 
     return lastOutput;
+  }
+
+  substituteVariables(commandLine: string): string {
+    let result = '';
+    let inSingleQuote = false;
+    let inDoubleQuote = false;
+    
+    for (let i = 0; i < commandLine.length; i++) {
+      const char = commandLine[i];
+      
+      if (char === "'" && !inDoubleQuote) {
+        inSingleQuote = !inSingleQuote;
+        result += char;
+        continue;
+      }
+      
+      if (char === '"' && !inSingleQuote) {
+        inDoubleQuote = !inDoubleQuote;
+        result += char;
+        continue;
+      }
+      
+      if (char === '$' && !inSingleQuote) {
+        // Look ahead for variable name
+        let varName = '';
+        let j = i + 1;
+        // Variable name can contain letters, numbers, underscores
+        while (j < commandLine.length && /[A-Za-z0-9_]/.test(commandLine[j])) {
+          varName += commandLine[j];
+          j++;
+        }
+        
+        if (varName.length > 0) {
+          const val = this.env[varName] || '';
+          result += val;
+          i = j - 1; // Advance main loop
+        } else {
+          result += char;
+        }
+      } else {
+        result += char;
+      }
+    }
+    return result;
   }
 
   async getPrompt(): Promise<string> {
