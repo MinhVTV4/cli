@@ -6,7 +6,7 @@ export interface GitCommit {
   message: string;
   author: string;
   timestamp: number;
-  parent: string | null;
+  parents: string[];
   files: Record<string, string>; // Snapshot: path -> content
 }
 
@@ -83,6 +83,18 @@ export class GitService {
     const state = JSON.parse(stateFile.content);
     // Ensure remotes exists for backward compatibility
     if (!state.remotes) state.remotes = {};
+
+    // Migrate old commits with single 'parent' to 'parents' array
+    for (const hash in state.commits) {
+      const commit = state.commits[hash];
+      if (!commit.parents) {
+        // @ts-ignore
+        commit.parents = commit.parent ? [commit.parent] : [];
+        // @ts-ignore
+        delete commit.parent;
+      }
+    }
+
     return state;
   }
 
@@ -333,7 +345,7 @@ export class GitService {
       message,
       author: 'User <user@example.com>',
       timestamp: Date.now(),
-      parent: parentHash,
+      parents: parentHash ? [parentHash] : [],
       files: { ...state.staging } // Snapshot staging
     };
 
@@ -371,7 +383,7 @@ export class GitService {
       output += `Date:   ${new Date(commit.timestamp).toString()}\n\n`;
       output += `    ${commit.message}\n\n`;
 
-      currentHash = commit.parent || '';
+      currentHash = commit.parents[0] || '';
     }
     return output;
   }
@@ -483,7 +495,7 @@ export class GitService {
       }
       const commit = state.commits[iterator];
       if (!commit) break;
-      iterator = commit.parent || '';
+      iterator = commit.parents[0] || '';
     }
     
     if (isFastForward) {
@@ -567,7 +579,7 @@ export class GitService {
           message: `Merge branch '${branchName}'`,
           author: 'User <user@example.com>',
           timestamp: Date.now(),
-          parent: currentHeadHash, // TODO: Should support multiple parents for real merge commit
+          parents: [currentHeadHash, targetHeadHash],
           files: mergedFiles
         };
         state.commits[newHash] = newCommit;
@@ -586,7 +598,7 @@ export class GitService {
       const h = queue1.shift()!;
       visited1.add(h);
       const commit = state.commits[h];
-      if (commit && commit.parent) queue1.push(commit.parent);
+      if (commit && commit.parents) queue1.push(...commit.parents);
     }
     
     const queue2 = [hash2];
@@ -594,7 +606,7 @@ export class GitService {
       const h = queue2.shift()!;
       if (visited1.has(h)) return h; // Found it!
       const commit = state.commits[h];
-      if (commit && commit.parent) queue2.push(commit.parent);
+      if (commit && commit.parents) queue2.push(...commit.parents);
     }
     return null;
   }

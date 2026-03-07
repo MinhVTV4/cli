@@ -2,12 +2,18 @@ import React, { useEffect, useState } from 'react';
 import { db } from '../vfs/persistence';
 import { VFSNode } from '../vfs/types';
 import { Folder, FolderOpen, File, ChevronRight, ChevronDown, HardDrive, X } from 'lucide-react';
+import { Modal } from './Modal';
 
 export function FileExplorer({ refreshTrigger, onCommandExecuted }: { refreshTrigger: number; onCommandExecuted?: (cmd: string) => void }) {
   const [nodes, setNodes] = useState<VFSNode[]>([]);
   const [expanded, setExpanded] = useState<Set<string>>(new Set(['root']));
   const [selectedFile, setSelectedFile] = useState<VFSNode | null>(null);
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; nodeId: string | null } | null>(null);
+
+  // Modal State
+  const [activeModal, setActiveModal] = useState<'new-file' | 'new-folder' | 'rename' | 'delete' | null>(null);
+  const [modalNodeId, setModalNodeId] = useState<string | null>(null);
+  const [modalInput, setModalInput] = useState('');
 
   useEffect(() => {
     const handleClickOutside = () => setContextMenu(null);
@@ -28,17 +34,8 @@ export function FileExplorer({ refreshTrigger, onCommandExecuted }: { refreshTri
     setContextMenu({ x: e.clientX, y: e.clientY, nodeId });
   };
 
-  const handleAction = (action: string, nodeId: string | null) => {
-    if (!onCommandExecuted) return;
-    
-    // Find the node to get its path
+  const getNodePath = (nodeId: string | null) => {
     const node = nodeId ? nodes.find(n => n.id === nodeId) : null;
-    // Simple path resolution (in a real app, we'd need full path resolution from ID)
-    // For now, let's assume operations are relative to root or we need a way to get full path
-    // But wait, we don't have full path map here easily without traversing.
-    // Let's just use the name for now if it's in root, or 'filename'
-    // Better: We need the full path. Let's traverse up.
-    
     let path = '';
     if (node) {
        let curr = node;
@@ -50,39 +47,72 @@ export function FileExplorer({ refreshTrigger, onCommandExecuted }: { refreshTri
     } else {
        path = '.'; // Current directory (root for now)
     }
-
     // Remove leading slash if it's not root
     if (path.startsWith('/') && path.length > 1) path = path.substring(1);
+    return { path, node };
+  };
 
-    switch (action) {
+  const handleAction = (action: string, nodeId: string | null) => {
+    setContextMenu(null);
+    const { node } = getNodePath(nodeId);
+    
+    if (action === 'new-file') {
+      setActiveModal('new-file');
+      setModalNodeId(nodeId);
+      setModalInput('');
+    } else if (action === 'new-folder') {
+      setActiveModal('new-folder');
+      setModalNodeId(nodeId);
+      setModalInput('');
+    } else if (action === 'rename') {
+      if (node) {
+        setActiveModal('rename');
+        setModalNodeId(nodeId);
+        setModalInput(node.name);
+      }
+    } else if (action === 'delete') {
+      if (node) {
+        setActiveModal('delete');
+        setModalNodeId(nodeId);
+      }
+    }
+  };
+
+  const handleModalSubmit = () => {
+    if (!onCommandExecuted) return;
+    const { path, node } = getNodePath(modalNodeId);
+
+    switch (activeModal) {
       case 'new-file':
-        const fileName = prompt('Enter file name:');
-        if (fileName) onCommandExecuted(`touch ${path === '/' || path === '.' ? '' : path + '/'}${fileName}`);
+        if (modalInput) {
+          onCommandExecuted(`touch ${path === '/' || path === '.' ? '' : path + '/'}${modalInput}`);
+        }
         break;
       case 'new-folder':
-        const folderName = prompt('Enter folder name:');
-        if (folderName) onCommandExecuted(`mkdir ${path === '/' || path === '.' ? '' : path + '/'}${folderName}`);
-        break;
-      case 'delete':
-        if (node && confirm(`Delete ${node.name}?`)) {
-           onCommandExecuted(`rm ${node.type === 'directory' ? '-r ' : ''}${path}`);
+        if (modalInput) {
+          onCommandExecuted(`mkdir ${path === '/' || path === '.' ? '' : path + '/'}${modalInput}`);
         }
         break;
       case 'rename':
-        // Rename is mv old new
-        // Not implemented fully in shell yet for complex paths easily without full path
-        // But let's try
+        if (node && modalInput && modalInput !== node.name) {
+           const parentPath = path.substring(0, path.lastIndexOf('/'));
+           const newPath = (parentPath ? parentPath + '/' : '') + modalInput;
+           onCommandExecuted(`mv ${path} ${newPath}`);
+        }
+        break;
+      case 'delete':
         if (node) {
-           const newName = prompt('Enter new name:', node.name);
-           if (newName && newName !== node.name) {
-              const parentPath = path.substring(0, path.lastIndexOf('/'));
-              const newPath = (parentPath ? parentPath + '/' : '') + newName;
-              onCommandExecuted(`mv ${path} ${newPath}`);
-           }
+           onCommandExecuted(`rm ${node.type === 'directory' ? '-r ' : ''}${path}`);
         }
         break;
     }
-    setContextMenu(null);
+    closeModal();
+  };
+
+  const closeModal = () => {
+    setActiveModal(null);
+    setModalNodeId(null);
+    setModalInput('');
   };
 
   const toggleExpand = (id: string) => {
@@ -156,27 +186,16 @@ export function FileExplorer({ refreshTrigger, onCommandExecuted }: { refreshTri
       </div>
 
       {selectedFile && (
-        <div className="absolute inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
-          <div className="bg-[#1e1e1e] border border-white/10 rounded-xl shadow-2xl w-full max-w-lg flex flex-col max-h-full">
-            <div className="flex items-center justify-between px-4 py-3 border-b border-white/10 bg-[#252526] rounded-t-xl">
-              <div className="flex items-center text-sm font-medium text-gray-200">
-                <File size={16} className="mr-2 text-gray-400" />
-                {selectedFile.name}
-              </div>
-              <button 
-                onClick={() => setSelectedFile(null)}
-                className="text-gray-400 hover:text-white transition-colors p-1"
-              >
-                <X size={18} />
-              </button>
-            </div>
-            <div className="p-4 overflow-y-auto flex-1">
-              <pre className="text-sm font-mono text-gray-300 whitespace-pre-wrap break-words">
-                {selectedFile.content || <span className="text-gray-600 italic">Empty file</span>}
-              </pre>
-            </div>
-          </div>
-        </div>
+        <Modal
+          isOpen={!!selectedFile}
+          onClose={() => setSelectedFile(null)}
+          title={selectedFile.name}
+          className="max-w-3xl h-[80vh]"
+        >
+          <pre className="text-sm font-mono text-gray-300 whitespace-pre-wrap break-words">
+            {selectedFile.content || <span className="text-gray-600 italic">Empty file</span>}
+          </pre>
+        </Modal>
       )}
       {contextMenu && (
         <div 
@@ -210,6 +229,86 @@ export function FileExplorer({ refreshTrigger, onCommandExecuted }: { refreshTri
           </div>
         </div>
       )}
+      {/* Modals */}
+      <Modal
+        isOpen={activeModal === 'new-file'}
+        onClose={closeModal}
+        title="Create New File"
+      >
+        <div className="flex flex-col gap-4">
+          <input
+            type="text"
+            value={modalInput}
+            onChange={(e) => setModalInput(e.target.value)}
+            placeholder="Enter file name..."
+            className="w-full bg-[#3c3c3c] border border-white/10 rounded p-2 text-gray-200 focus:outline-none focus:border-blue-500"
+            autoFocus
+            onKeyDown={(e) => e.key === 'Enter' && handleModalSubmit()}
+          />
+          <div className="flex justify-end gap-2">
+            <button onClick={closeModal} className="px-3 py-1.5 text-sm text-gray-400 hover:text-white">Cancel</button>
+            <button onClick={handleModalSubmit} className="px-3 py-1.5 text-sm bg-blue-600 hover:bg-blue-500 text-white rounded">Create</button>
+          </div>
+        </div>
+      </Modal>
+
+      <Modal
+        isOpen={activeModal === 'new-folder'}
+        onClose={closeModal}
+        title="Create New Folder"
+      >
+        <div className="flex flex-col gap-4">
+          <input
+            type="text"
+            value={modalInput}
+            onChange={(e) => setModalInput(e.target.value)}
+            placeholder="Enter folder name..."
+            className="w-full bg-[#3c3c3c] border border-white/10 rounded p-2 text-gray-200 focus:outline-none focus:border-blue-500"
+            autoFocus
+            onKeyDown={(e) => e.key === 'Enter' && handleModalSubmit()}
+          />
+          <div className="flex justify-end gap-2">
+            <button onClick={closeModal} className="px-3 py-1.5 text-sm text-gray-400 hover:text-white">Cancel</button>
+            <button onClick={handleModalSubmit} className="px-3 py-1.5 text-sm bg-blue-600 hover:bg-blue-500 text-white rounded">Create</button>
+          </div>
+        </div>
+      </Modal>
+
+      <Modal
+        isOpen={activeModal === 'rename'}
+        onClose={closeModal}
+        title="Rename Item"
+      >
+        <div className="flex flex-col gap-4">
+          <input
+            type="text"
+            value={modalInput}
+            onChange={(e) => setModalInput(e.target.value)}
+            placeholder="Enter new name..."
+            className="w-full bg-[#3c3c3c] border border-white/10 rounded p-2 text-gray-200 focus:outline-none focus:border-blue-500"
+            autoFocus
+            onKeyDown={(e) => e.key === 'Enter' && handleModalSubmit()}
+          />
+          <div className="flex justify-end gap-2">
+            <button onClick={closeModal} className="px-3 py-1.5 text-sm text-gray-400 hover:text-white">Cancel</button>
+            <button onClick={handleModalSubmit} className="px-3 py-1.5 text-sm bg-blue-600 hover:bg-blue-500 text-white rounded">Rename</button>
+          </div>
+        </div>
+      </Modal>
+
+      <Modal
+        isOpen={activeModal === 'delete'}
+        onClose={closeModal}
+        title="Delete Item"
+      >
+        <div className="flex flex-col gap-4">
+          <p className="text-gray-300">Are you sure you want to delete this item? This action cannot be undone.</p>
+          <div className="flex justify-end gap-2">
+            <button onClick={closeModal} className="px-3 py-1.5 text-sm text-gray-400 hover:text-white">Cancel</button>
+            <button onClick={handleModalSubmit} className="px-3 py-1.5 text-sm bg-red-600 hover:bg-red-500 text-white rounded">Delete</button>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 }

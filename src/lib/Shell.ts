@@ -5,6 +5,7 @@ import { DockerEngine } from "./Docker";
 import { processManager } from "./ProcessManager";
 import { NodeRuntime } from "./NodeRuntime";
 import { commandExecutor, CommandContext } from "./CommandExecutor";
+import { ErrorDoctor } from "./ErrorDoctor";
 
 export class Shell {
   vfs: VFSCommands;
@@ -82,20 +83,27 @@ export class Shell {
         } else {
           lastOutput = output;
         }
-
       } catch (e: any) {
-        // Smart Error Explainer
-        let suggestion = "";
-        if (e.message.includes("No such file or directory")) {
-           if (cmd === 'cd') suggestion = "\n💡 Tip: Use 'ls' to see available directories.";
-           if (cmd === 'cat') suggestion = "\n💡 Tip: Check if the file name is correct.";
-        } else if (e.message.includes("Is a directory")) {
-           if (cmd === 'cat') suggestion = "\n💡 Tip: 'cat' is for files. Use 'ls' to view directory contents.";
-        } else if (e.message.includes("Not a directory")) {
-           if (cmd === 'cd') suggestion = "\n💡 Tip: You can only 'cd' into directories, not files.";
+        // Smart Error Explainer via ErrorDoctor
+        const diagnosis = ErrorDoctor.diagnose(cmd, args, e.message);
+        
+        let output = `\x1b[31m${cmd}: ${e.message}\x1b[0m`; // Red error message
+        
+        if (diagnosis) {
+          output += `\n\n\x1b[1;33m🩺 Error Doctor:\x1b[0m\n`; // Yellow bold header
+          output += `\x1b[33m${diagnosis.explanation}\x1b[0m\n`; // Yellow explanation
+          
+          if (diagnosis.suggestion) {
+             output += `\x1b[36m💡 Tip: ${diagnosis.suggestion}\x1b[0m`; // Cyan tip
+          }
+          
+          if (diagnosis.fixCommand) {
+             // Maybe add a clickable link or just text for now
+             // output += `\n\x1b[90mTry: ${diagnosis.fixCommand}\x1b[0m`;
+          }
         }
         
-        return `${cmd}: ${e.message}${suggestion}`;
+        return output;
       }
     }
 
